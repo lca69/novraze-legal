@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+<meta charset="UTF-8">
+<title>Demo integrare TikTok — NOVRAZE Uploader</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; max-width: 680px; margin: 48px auto; padding: 0 24px; line-height: 1.6; color: #222; }
+  code { background: #f2f2f2; padding: 2px 6px; border-radius: 4px; }
+  button { font-size: 1.05rem; padding: 12px 22px; border-radius: 8px; border: none; background: #000; color: #fff; cursor: pointer; margin-top: 16px; }
+  nav { margin-top: 32px; font-size: 0.9rem; }
+  nav a { margin-right: 16px; }
+</style>
+</head>
+<body>
+  <h1>NOVRAZE Uploader — Demo integrare TikTok</h1>
+  <p>Acest demo arată fluxul complet, în mediul <strong>Sandbox</strong>:</p>
+  <ol>
+    <li>Autentificare cu Login Kit (<code>user.info.basic</code>)</li>
+    <li>Interogarea informațiilor de creator (<code>video.publish</code>)</li>
+    <li>Trimiterea unui clip de test ca schiță în Inbox (<code>video.upload</code>)</li>
+    <li>Postarea directă a clipului pe cont (<code>video.publish</code>)</li>
+  </ol>
+  <button id="login">Login with TikTok</button>
+
+  <nav>
+    <a href="index.html">← Înapoi</a>
+    <a href="privacy.html">Politică de confidențialitate</a>
+    <a href="terms.html">Termeni și condiții</a>
+  </nav>
+
+<script>
+  // Nu e secret — client_key-ul e public prin design (apare și în URL-ul de autorizare).
+  const CLIENT_KEY = "REPLACE_WITH_YOUR_CLIENT_KEY";
+  const REDIRECT_URI = "https://lca69.github.io/novraze-legal/oauth-callback.html";
+  const SCOPES = "user.info.basic,video.upload,video.publish";
+
+  document.getElementById('login').addEventListener('click', () => {
+    const state = crypto.randomUUID();
+    sessionStorage.setItem('tiktok_oauth_state', state);
+
+    const url = new URL('https://www.tiktok.com/v2/auth/authorize/');
+    url.searchParams.set('client_key', CLIENT_KEY);
+    url.searchParams.set('response_type', 'code');
+    url.searchParams.set('scope', SCOPES);
+    url.searchParams.set('redirect_uri', REDIRECT_URI);
+    url.searchParams.set('state', state);
+
+    window.location.href = url.toString();
+  });
+</script>
+</body>
+</html>

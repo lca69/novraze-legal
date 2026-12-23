@@ -6,25 +6,167 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
   body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; max-width: 680px; margin: 48px auto; padding: 0 24px; line-height: 1.6; color: #222; }
-  code { background: #f2f2f2; padding: 8px 12px; border-radius: 6px; display: block; word-break: break-all; margin: 16px 0; font-size: 1.1rem; }
+  code { background: #f2f2f2; padding: 2px 6px; border-radius: 4px; }
   .err { color: #b00020; }
+  .ok { color: #0a7d2c; }
+  section { border: 1px solid #e3e3e3; border-radius: 10px; padding: 16px 20px; margin: 20px 0; }
+  button { font-size: 1rem; padding: 10px 18px; border-radius: 8px; border: none; background: #000; color: #fff; cursor: pointer; margin: 6px 8px 6px 0; }
+  button:disabled { background: #ccc; cursor: not-allowed; }
+  select { font-size: 1rem; padding: 6px; border-radius: 6px; }
+  pre { background: #0d1117; color: #d1d5db; padding: 12px; border-radius: 8px; overflow-x: auto; font-size: 0.8rem; max-height: 220px; white-space: pre-wrap; word-break: break-all; }
+  .profile { display: flex; align-items: center; gap: 12px; }
+  .profile img { width: 48px; height: 48px; border-radius: 50%; }
+  .step-title { font-weight: 600; margin-bottom: 8px; }
+  .scope-tag { display:inline-block; background:#eef; color:#334; border-radius: 5px; padding: 1px 6px; font-size:0.78rem; margin-left:6px; }
 </style>
 </head>
 <body>
   <h1>Autorizare TikTok</h1>
-  <div id="out">Se citește răspunsul...</div>
-  <script>
-    const params = new URLSearchParams(window.location.search);
-    const code = params.get('code');
-    const error = params.get('error');
-    const out = document.getElementById('out');
-    if (code) {
-      out.innerHTML = '<p>Autorizare reușită. Copiază acest cod și trimite-l în conversație:</p><code>' + code.replace(/</g,'&lt;') + '</code>';
-    } else if (error) {
-      out.innerHTML = '<p class="err">Eroare la autorizare: ' + (params.get('error_description') || error).replace(/</g,'&lt;') + '</p>';
-    } else {
-      out.innerHTML = '<p class="err">Nu s-a primit niciun cod. Verifică link-ul.</p>';
+
+  <section id="step-login">
+    <div class="step-title">1. Autentificare <span class="scope-tag">user.info.basic</span></div>
+    <div id="login-out">Se verifică răspunsul de autorizare...</div>
+  </section>
+
+  <section id="step-creator" style="display:none">
+    <div class="step-title">2. Informații creator <span class="scope-tag">video.publish</span></div>
+    <div id="creator-out">Se încarcă...</div>
+  </section>
+
+  <section id="step-actions" style="display:none">
+    <div class="step-title">3. Trimite clipul de test (Sandbox)</div>
+    <label for="privacy">Nivel de confidențialitate:</label>
+    <select id="privacy"></select>
+    <div style="margin-top:12px">
+      <button id="btn-inbox">📤 Trimite ca schiță în Inbox <span class="scope-tag">video.upload</span></button>
+      <button id="btn-publish">🚀 Postează direct <span class="scope-tag">video.publish</span></button>
+    </div>
+  </section>
+
+  <section id="step-status" style="display:none">
+    <div class="step-title">4. Status</div>
+    <div id="status-out">—</div>
+  </section>
+
+  <section>
+    <div class="step-title">Jurnal apeluri API</div>
+    <pre id="log">Se pornește...</pre>
+  </section>
+
+  <nav style="margin-top:24px"><a href="demo.html">← Reia demo</a></nav>
+
+<script>
+  // === Configurare: completează după ce faci `wrangler deploy` ===
+  const WORKER_BASE = "https://novraze-tiktok-demo.luci-spotify-monitor.workers.dev";
+
+  const params = new URLSearchParams(window.location.search);
+  const code = params.get('code');
+  const state = params.get('state');
+  const error = params.get('error');
+
+  const logEl = document.getElementById('log');
+  function log(label, data) {
+    logEl.textContent += `\n→ ${label}\n` + JSON.stringify(data, null, 2) + '\n';
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+
+  async function callWorker(path, body) {
+    const res = await fetch(WORKER_BASE + path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body || {}),
+    });
+    const data = await res.json();
+    log(path, data);
+    return data;
+  }
+
+  let accessToken = null;
+
+  (async function start() {
+    const loginOut = document.getElementById('login-out');
+
+    if (error) {
+      loginOut.innerHTML = `<p class="err">Eroare la autorizare: ${(params.get('error_description') || error).replace(/</g,'&lt;')}</p>`;
+      return;
     }
-  </script>
+    if (!code) {
+      loginOut.innerHTML = '<p class="err">Nu s-a primit niciun cod. Pornește din nou din pagina de demo.</p>';
+      return;
+    }
+    const savedState = sessionStorage.getItem('tiktok_oauth_state');
+    if (savedState && state && savedState !== state) {
+      loginOut.innerHTML = '<p class="err">State invalid (posibil CSRF). Procesul se oprește.</p>';
+      return;
+    }
+
+    loginOut.textContent = 'Cod de autorizare primit. Se schimbă pentru access token...';
+    const tokenData = await callWorker('/api/token', { code });
+    if (!tokenData.access_token) {
+      loginOut.innerHTML = '<p class="err">Eroare la obținerea access token-ului. Vezi jurnalul mai jos.</p>';
+      return;
+    }
+    accessToken = tokenData.access_token;
+
+    const userData = await callWorker('/api/userinfo', { access_token: accessToken });
+    const user = userData.data && userData.data.user;
+    if (user) {
+      loginOut.innerHTML = `
+        <div class="profile">
+          <img src="${user.avatar_url}" alt="avatar">
+          <div><strong class="ok">✅ Conectat ca ${user.display_name}</strong><br>
+          <small>open_id: ${user.open_id}</small></div>
+        </div>`;
+    }
+
+    document.getElementById('step-creator').style.display = 'block';
+    const creatorOut = document.getElementById('creator-out');
+    const creatorData = await callWorker('/api/creator-info', { access_token: accessToken });
+    const info = creatorData.data;
+    if (info && info.privacy_level_options) {
+      creatorOut.innerHTML = `Cont: <strong>@${info.creator_username}</strong> (${info.creator_nickname})<br>
+        Opțiuni de confidențialitate disponibile: <code>${info.privacy_level_options.join(', ')}</code>`;
+
+      const select = document.getElementById('privacy');
+      info.privacy_level_options.forEach(opt => {
+        const o = document.createElement('option');
+        o.value = opt; o.textContent = opt;
+        select.appendChild(o);
+      });
+      document.getElementById('step-actions').style.display = 'block';
+    } else {
+      creatorOut.innerHTML = '<p class="err">Nu s-au putut obține informațiile de creator. Vezi jurnalul.</p>';
+    }
+  })();
+
+  function showStatus(publishId) {
+    document.getElementById('step-status').style.display = 'block';
+    const statusOut = document.getElementById('status-out');
+    statusOut.textContent = `publish_id: ${publishId} — se verifică statusul...`;
+    const poll = setInterval(async () => {
+      const s = await callWorker('/api/status', { access_token: accessToken, publish_id: publishId });
+      const status = s.data && s.data.status;
+      statusOut.textContent = `publish_id: ${publishId} — status: ${status}`;
+      if (status && !['PROCESSING_DOWNLOAD', 'PROCESSING_UPLOAD'].includes(status)) {
+        clearInterval(poll);
+      }
+    }, 2000);
+  }
+
+  document.getElementById('btn-inbox').addEventListener('click', async (e) => {
+    e.target.disabled = true;
+    const r = await callWorker('/api/upload-inbox', { access_token: accessToken });
+    if (r.data && r.data.publish_id) showStatus(r.data.publish_id);
+    e.target.disabled = false;
+  });
+
+  document.getElementById('btn-publish').addEventListener('click', async (e) => {
+    e.target.disabled = true;
+    const privacy_level = document.getElementById('privacy').value;
+    const r = await callWorker('/api/publish', { access_token: accessToken, privacy_level });
+    if (r.data && r.data.publish_id) showStatus(r.data.publish_id);
+    e.target.disabled = false;
+  });
+</script>
 </body>
 </html>
